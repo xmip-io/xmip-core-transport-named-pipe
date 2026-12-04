@@ -3,7 +3,7 @@ name = "xmip-core-transport-named-pipe"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-transport-named-pipe"
+repository = "https://github.com/xmip-io/xmip-core-transport-named-pipe"
 description = "Named pipe transport: one connection to a named pipe is one Stream — the Windows object under \\\\.\\pipe, a FIFO on Unix. A xmip-core-transport technology."
 publish.workspace = true
 

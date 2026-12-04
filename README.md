@@ -1,8 +1,8 @@
 # xmip-core-transport-named-pipe
 
-Named pipe transport: one connection to a named pipe is one Stream — the Windows object under \\.\pipe, a FIFO on Unix. A technology of [xmip-core-transport](https://github.com/IlleNilsson/xmip-core-transport).
+Named pipe transport: one connection to a named pipe is one Stream — the Windows object under \\.\pipe, a FIFO on Unix. A technology of [xmip-core-transport](https://github.com/xmip-io/xmip-core-transport).
 
-The pipe is `net::pipe`'s in [xmip-core-library-net](https://github.com/IlleNilsson/xmip-core-library-net), the estate's one, which a node's local operate endpoint makes its pipe through too: one writer is exactly one connection, and an accept returns only once a writer has connected. On Windows it is its owner's, the system's and the administrators', refuses clients from another machine, waits for a writer on the system's event, and names the writer's process (`named-pipe.client-process-id`); on Unix it is a FIFO, its owner's alone. A Receive Location waits for a writer within its timeout. Until 2026-10-21 this crate made its pipe through the `interprocess` crate, whose defects were reported upstream (#100, #101), and on Windows napped a quarter of a millisecond between tries for want of a wait; until 2026-09-27 it carried its own copy of the loop with a two-millisecond nap.
+The pipe is `net::pipe`'s in [xmip-core-library-net](https://github.com/xmip-io/xmip-core-library-net), the estate's one, which a node's local operate endpoint makes its pipe through too: one writer is exactly one connection, and an accept returns only once a writer has connected. On Windows it is its owner's, the system's and the administrators', refuses clients from another machine, waits for a writer on the system's event, and names the writer's process (`named-pipe.client-process-id`); on Unix it is a FIFO, its owner's alone. A Receive Location waits for a writer within its timeout. Until 2026-10-21 this crate made its pipe through the `interprocess` crate, whose defects were reported upstream (#100, #101), and on Windows napped a quarter of a millisecond between tries for want of a wait; until 2026-09-27 it carried its own copy of the loop with a two-millisecond nap.
 
 A writer that writes nothing is a Stream of nothing on both systems. Until 2026-10-21 a Windows pipe dropped a writer that wrote nothing and closed before its reader was waiting, and the loopback refused an empty Stream there.
 
@@ -10,7 +10,7 @@ On Unix the FIFO is made on a path claimed through `net::socket_file`, the one c
 
 A Receive Location keeps its pipe, made as its transport is opened (`Configured::listening`; on its first receive until 2026-11-16) and kept (`transport::kept::Kept`): a writer that opens it between two receives waits for the next, where until 2026-09-27 each receive made the pipe anew.
 
-A send target is read by `net::Target` in [xmip-core-library-net](https://github.com/IlleNilsson/xmip-core-library-net), the one reading of a URI every technology calls. Until 2026-09-28 this technology stripped its scheme by hand.
+A send target is read by `net::Target` in [xmip-core-library-net](https://github.com/xmip-io/xmip-core-library-net), the one reading of a URI every technology calls. Until 2026-09-28 this technology stripped its scheme by hand.
 
 ## Acknowledgement
 
@@ -42,4 +42,4 @@ does not.
 ## Verification
 
 The included workflow is manual-only and calls the versioned shared workflow at
-`IlleNilsson/.github@v1`.
+`xmip-io/.github@v1`.
