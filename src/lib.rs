@@ -340,12 +340,9 @@ mod tests {
 
     #[test]
     fn named_pipe_declares_its_settings_and_reads_through_them() {
-        use xcore::settings::{Applies, Given};
-        assert_eq!(
-            NamedPipeTransport::SETTINGS.problems(),
-            Vec::<String>::new()
-        );
-        let given = [("timeout".to_string(), Given::Text("250ms".to_string()))];
+        use xcore::settings::{Applies, given};
+        NamedPipeTransport::SETTINGS.assert_sound();
+        let given = [given("timeout", "250ms")];
         let built = NamedPipeTransport::open("orders", Applies::Receive, &given).expect("built");
         assert_eq!(built.timeout, Some(Duration::from_millis(250)));
         assert_eq!(built.path(), net::pipe::path_of("orders"));
