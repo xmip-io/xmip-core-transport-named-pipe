@@ -67,6 +67,7 @@ pub const AT_MOST_ONCE: &str = "a named pipe has no reply: the writer's close en
                                 and the writer is gone before the receive cycle ends";
 
 #[cfg(feature = "default")]
+#[derive(Debug)]
 pub struct NamedPipeTransport {
     path: PathBuf,
     timeout: Option<Duration>,
@@ -177,10 +178,8 @@ pub fn target_path(target: &str) -> PathBuf {
 #[cfg(feature = "default")]
 #[must_use]
 pub fn origin_of(path: &Path) -> String {
-    let text = path.display().to_string().replace(char::from(92), "/");
-    let text = text
-        .strip_prefix("//./pipe/")
-        .map_or(text.as_str(), |name| name);
+    let text = path.display().to_string().replace('\\', "/");
+    let text = text.trim_prefix("//./pipe/");
     if text.starts_with('/') {
         format!("pipe://{text}")
     } else {
@@ -314,7 +313,7 @@ mod tests {
     fn unique(name: &str) -> String {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_nanos());
+            .map_or_default(|since| since.as_nanos());
         format!("xmip-pipe-{name}-{}-{nanos}", std::process::id())
     }
 
@@ -425,9 +424,7 @@ mod tests {
         let first = pair.far_end().expect("the first pipe");
         let second = pair.far_end().expect("the second pipe");
         assert_ne!(first.address(), second.address());
-        let long: Vec<u8> = (0..200_000u32)
-            .map(|n| u8::try_from(n % 251).unwrap_or(0))
-            .collect();
+        let long: Vec<u8> = (0..251u8).cycle().take(200_000).collect();
         let arrived = pair.round(&long).expect("the long one");
         assert_eq!(arrived.bytes, long);
         assert!(arrived.origin_uri.contains("xmip-loopback-"));
@@ -480,9 +477,7 @@ mod tests {
         let name = unique("long");
         let far_end = NamedPipeTransport::new(&name);
         let listener = far_end.bind().expect("making the pipe");
-        let long: Vec<u8> = (0..200_000u32)
-            .map(|n| u8::try_from(n % 251).unwrap_or(0))
-            .collect();
+        let long: Vec<u8> = (0..251u8).cycle().take(200_000).collect();
         let sent = long.clone();
         let sender = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(20));

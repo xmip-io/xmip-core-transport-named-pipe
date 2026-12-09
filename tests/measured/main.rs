@@ -17,7 +17,7 @@ use xmip_core_transport_named_pipe::NamedPipeTransport;
 fn unique(name: &str) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_nanos());
+        .map_or_default(|since| since.as_nanos());
     format!("xmip-pipe-measured-{name}-{}-{nanos}", std::process::id())
 }
 
