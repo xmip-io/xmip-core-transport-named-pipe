@@ -8,6 +8,7 @@
 //! - a pipe nobody writes to gives up soon after its timeout, the fastest
 //!   of five (`xcore::latency::at_once`).
 
+use std::assert_matches;
 use std::time::Duration;
 
 use transport::Configured;
@@ -35,7 +36,7 @@ fn a_pipe_nobody_writes_to_gives_up_soon_after_its_timeout() {
     let (refused, waited, _) = at_once("a pipe nobody writes to, given up", || {
         far_end.accept_one(&listener).map(drop)
     });
-    assert!(refused.is_err(), "nothing was written, so nothing arrived");
+    assert_matches!(refused, Err(_), "nothing was written, so nothing arrived");
     assert!(
         waited < Duration::from_millis(400),
         "gave up after {waited:?}, the fastest of five, which is not a timeout"
