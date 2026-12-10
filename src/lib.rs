@@ -297,13 +297,6 @@ mod tests {
     use std::assert_matches;
     use transport::payload::edge_payloads;
 
-    fn unique(name: &str) -> String {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or_default(|since| since.as_nanos());
-        format!("xmip-pipe-{name}-{}-{nanos}", std::process::id())
-    }
-
     #[test]
     fn every_receive_takes_from_the_pipe_the_first_made() {
         let receiver = NamedPipeTransport::loopback();
@@ -363,8 +356,8 @@ mod tests {
     fn a_pipe_nobody_writes_to_gives_up_within_its_timeout() {
         // The defect this asserts is the one that hung the System Tests' gate:
         // a far end whose near end never came waited for good (2026-09-21).
-        let far_end = NamedPipeTransport::new(&unique("unanswered"))
-            .timing_out_after(Duration::from_millis(200));
+        let far_end =
+            NamedPipeTransport::new(&fresh_name()).timing_out_after(Duration::from_millis(200));
         let listener = far_end.bind().expect("the pipe is made");
         let began = std::time::Instant::now();
         let refused = far_end.accept_one(&listener).map(drop);
@@ -381,14 +374,14 @@ mod tests {
 
     #[test]
     fn a_pipe_nobody_made_cannot_be_written() {
-        let path = net::pipe::path_of(&unique("nobody"));
+        let path = net::pipe::path_of(&fresh_name());
         let error = write_once(&path, &transport::Outgoing::held(b"x")).expect_err("nothing there");
         assert!(!error.retryable, "{error}");
     }
 
     #[test]
     fn one_writer_is_one_stream_and_no_second() {
-        let name = unique("one");
+        let name = fresh_name();
         let far_end = NamedPipeTransport::new(&name).timing_out_after(Duration::from_millis(50));
         let listener = far_end.bind().expect("making the pipe");
         let writer =
@@ -461,7 +454,7 @@ mod tests {
 
     #[test]
     fn a_long_stream_and_an_empty_one_arrive_whole() {
-        let name = unique("long");
+        let name = fresh_name();
         let far_end = NamedPipeTransport::new(&name);
         let listener = far_end.bind().expect("making the pipe");
         let long: Vec<u8> = (0..251u8).cycle().take(200_000).collect();
