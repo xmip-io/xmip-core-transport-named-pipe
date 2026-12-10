@@ -39,8 +39,6 @@ pub mod declaration;
 #[cfg(feature = "default")]
 use std::path::{Path, PathBuf};
 #[cfg(feature = "default")]
-use std::sync::atomic::{AtomicU32, Ordering};
-#[cfg(feature = "default")]
 use std::time::Duration;
 
 #[cfg(feature = "default")]
@@ -52,7 +50,7 @@ pub use net::pipe::Listener;
 #[cfg(feature = "default")]
 use transport::error::{Result, classify};
 #[cfg(feature = "default")]
-use transport::loopback::{FarEnd, Loopback};
+use transport::loopback::{FarEnd, Loopback, fresh_name};
 #[cfg(feature = "default")]
 use transport::{
     ArrivalIdentity, Arrived, Configured, Directions, Transport, held::Held, kept::Kept,
@@ -67,6 +65,7 @@ pub const AT_MOST_ONCE: &str = "a named pipe has no reply: the writer's close en
                                 and the writer is gone before the receive cycle ends";
 
 #[cfg(feature = "default")]
+#[derive(Debug)]
 pub struct NamedPipeTransport {
     path: PathBuf,
     timeout: Option<Duration>,
@@ -155,13 +154,10 @@ impl NamedPipeTransport {
 /// it could not be written.
 #[cfg(feature = "default")]
 pub fn write_once(path: &Path, outgoing: &transport::Outgoing<'_>) -> Result<()> {
-    use std::io::Write;
     let mut stream =
         net::pipe::connect(path, None).map_err(|e| classify("connecting to the pipe", &e))?;
-    outgoing.write_to(&mut stream)?;
-    stream
-        .flush()
-        .map_err(|e| classify("flushing the pipe", &e))
+    outgoing.deliver_to(&mut stream)?;
+    Ok(())
 }
 
 /// The path a target names: `pipe://` and a name or path, or either bare.
@@ -177,15 +173,17 @@ pub fn target_path(target: &str) -> PathBuf {
 #[cfg(feature = "default")]
 #[must_use]
 pub fn origin_of(path: &Path) -> String {
-    let text = path.display().to_string().replace(char::from(92), "/");
-    let text = text
-        .strip_prefix("//./pipe/")
-        .map_or(text.as_str(), |name| name);
-    if text.starts_with('/') {
-        format!("pipe://{text}")
+    let text = path.to_string_lossy().replace('\\', "/");
+    let name = text.trim_prefix("//./pipe/");
+    let scheme = if name.starts_with('/') {
+        "pipe://"
     } else {
-        format!("pipe://./{text}")
-    }
+        "pipe://./"
+    };
+    let mut origin = String::with_capacity(scheme.len().saturating_add(name.len()));
+    origin.push_str(scheme);
+    origin.push_str(name);
+    origin
 }
 
 #[cfg(feature = "default")]
@@ -255,18 +253,6 @@ impl NamedPipeTransport {
     }
 }
 
-/// A pipe name no other far end of this process has: the pipe is the
-/// address, so two rounds at once need two pipes.
-#[cfg(feature = "default")]
-fn fresh_name() -> String {
-    static COUNTER: AtomicU32 = AtomicU32::new(1);
-    format!(
-        "xmip-loopback-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    )
-}
-
 #[cfg(feature = "default")]
 impl Loopback for NamedPipeTransport {
     fn arrival_identity(&self) -> ArrivalIdentity {
@@ -308,15 +294,8 @@ impl Loopback for NamedPipeTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use std::assert_matches;
     use transport::payload::edge_payloads;
-
-    fn unique(name: &str) -> String {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_nanos());
-        format!("xmip-pipe-{name}-{}-{nanos}", std::process::id())
-    }
 
     #[test]
     fn every_receive_takes_from_the_pipe_the_first_made() {
@@ -367,15 +346,15 @@ mod tests {
             assert_eq!(arrived.bytes, bytes, "{name}");
             assert!(arrived.origin_uri.starts_with("pipe://"), "{name}");
         }
-        assert!(pair.ceiling().is_none());
+        assert_matches!(pair.ceiling(), None);
     }
 
     #[test]
     fn a_pipe_nobody_writes_to_gives_up_within_its_timeout() {
         // The defect this asserts is the one that hung the System Tests' gate:
         // a far end whose near end never came waited for good (2026-09-21).
-        let far_end = NamedPipeTransport::new(&unique("unanswered"))
-            .timing_out_after(Duration::from_millis(200));
+        let far_end =
+            NamedPipeTransport::new(&fresh_name()).timing_out_after(Duration::from_millis(200));
         let listener = far_end.bind().expect("the pipe is made");
         let began = std::time::Instant::now();
         let refused = far_end.accept_one(&listener).map(drop);
@@ -392,14 +371,14 @@ mod tests {
 
     #[test]
     fn a_pipe_nobody_made_cannot_be_written() {
-        let path = net::pipe::path_of(&unique("nobody"));
+        let path = net::pipe::path_of(&fresh_name());
         let error = write_once(&path, &transport::Outgoing::held(b"x")).expect_err("nothing there");
         assert!(!error.retryable, "{error}");
     }
 
     #[test]
     fn one_writer_is_one_stream_and_no_second() {
-        let name = unique("one");
+        let name = fresh_name();
         let far_end = NamedPipeTransport::new(&name).timing_out_after(Duration::from_millis(50));
         let listener = far_end.bind().expect("making the pipe");
         let writer =
@@ -413,7 +392,7 @@ mod tests {
         writer.join().expect("writer").expect("written");
         assert_eq!(first.bytes, b"once");
         let second = far_end.accept_one(&listener).map(drop);
-        assert!(second.is_err(), "one writer gave a second Stream");
+        assert_matches!(second, Err(_), "one writer gave a second Stream");
     }
 
     #[test]
@@ -422,9 +401,7 @@ mod tests {
         let first = pair.far_end().expect("the first pipe");
         let second = pair.far_end().expect("the second pipe");
         assert_ne!(first.address(), second.address());
-        let long: Vec<u8> = (0..200_000u32)
-            .map(|n| u8::try_from(n % 251).unwrap_or(0))
-            .collect();
+        let long: Vec<u8> = (0..251u8).cycle().take(200_000).collect();
         let arrived = pair.round(&long).expect("the long one");
         assert_eq!(arrived.bytes, long);
         assert!(arrived.origin_uri.contains("xmip-loopback-"));
@@ -474,12 +451,10 @@ mod tests {
 
     #[test]
     fn a_long_stream_and_an_empty_one_arrive_whole() {
-        let name = unique("long");
+        let name = fresh_name();
         let far_end = NamedPipeTransport::new(&name);
         let listener = far_end.bind().expect("making the pipe");
-        let long: Vec<u8> = (0..200_000u32)
-            .map(|n| u8::try_from(n % 251).unwrap_or(0))
-            .collect();
+        let long: Vec<u8> = (0..251u8).cycle().take(200_000).collect();
         let sent = long.clone();
         let sender = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(20));
